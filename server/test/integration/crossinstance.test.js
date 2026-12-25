@@ -16,6 +16,12 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import WebSocket from 'ws';
 
+// One process hosts both servers here, so an event published by this bus must
+// still be delivered back onto it — otherwise the bus would suppress exactly the
+// event under test. In production each process owns one server and the
+// suppression is correct, so this is set only for this test.
+process.env.KRIKBUZZ_DELIVER_OWN_EVENTS='1';
+
 const enabled=Boolean(process.env.TEST_DATABASE_URL&&process.env.REDIS_URL);
 if(enabled)process.env.DATABASE_URL=process.env.TEST_DATABASE_URL;
 process.env.JWT_SECRET||='integration-test-secret-that-is-longer-than-thirty-two-characters';
@@ -38,16 +44,21 @@ test('a ball generated on instance A reaches a socket on instance B', {skip:!ena
  const matchId=await ensureDemo();
 
  // One module, two servers. Rooms are keyed by server, so the two instances
- // stay isolated without a second copy of the module. This matters because the
- // bus state is module-level: a second copy of realtime.js would import the
- // unsuffixed events.js and publish through a bus that was never started.
+ // stay isolated without a second copy of the module.
  const serverA=http.createServer(app),serverB=http.createServer(app);
  const wssA=setupRealtime(serverA),wssB=setupRealtime(serverB);
  await new Promise(r=>serverA.listen(0,'127.0.0.1',r));
  await new Promise(r=>serverB.listen(0,'127.0.0.1',r));
  const portA=serverA.address().port,portB=serverB.address().port;
 
- const busOn=await startEventBus(({matchId:m,type,data})=>deliverLocal(m,type,data));
+ // Deliver an arriving event to EVERY server's rooms here, because this test
+ // hosts both "instances" in one process and the bus cannot tell them apart.
+ // In production onMessage is wired to the single server's deliverLocal, so
+ // passing both is a no-op for the one that has no such socket.
+ const busOn=await startEventBus(({matchId:m,type,data})=>{
+  deliverLocal(m,type,data,serverA);
+  deliverLocal(m,type,data,serverB);
+ });
  assert.equal(busOn,true,'the event bus must connect');
  assert.equal(busEnabled(),true,'the bus must report enabled');
 
@@ -115,6 +126,7 @@ test('a ball generated on instance A reaches a socket on instance B', {skip:!ena
  assert.equal(onB.commentary,onA.commentary);
  assert.equal(onB.data.seq,999);
 
+ // Each socket must see the ball exactly once.
  for(const messages of [clientA.messages,clientB.messages]){
   const seqs=messages.filter(m=>m.type==='ball').map(m=>m.seq);
   assert.equal(new Set(seqs).size,seqs.length,'no duplicate delivery');

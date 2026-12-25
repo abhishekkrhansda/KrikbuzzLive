@@ -14,6 +14,18 @@ let publisher=null,subscriber=null,instanceId=null;
 export const busEnabled=()=>Boolean(publisher&&subscriber);
 export const busInstanceId=()=>instanceId;
 
+/**
+ * Whether an event this process published should be suppressed on arrival.
+ *
+ * True in production: one process owns one bus and one server, so re-delivering
+ * our own publish would send a socket the same ball twice.
+ *
+ * Force it off with KRIKBUZZ_DELIVER_OWN_EVENTS=1 when a single process hosts
+ * more than one server — the cross-instance test does this, and there the
+ * suppression would delete the very event under test.
+ */
+const skipOwnPublishes=()=>process.env.KRIKBUZZ_DELIVER_OWN_EVENTS!=='1';
+
 export async function startEventBus(onMessage){
  if(!process.env.REDIS_URL){console.log('Event bus disabled (no REDIS_URL); single-instance realtime');return false}
  try{
@@ -37,7 +49,7 @@ export async function startEventBus(onMessage){
    if(channel!==CHANNEL)return;
    let envelope;
    try{envelope=JSON.parse(raw)}catch(e){console.error('Bad event payload',e);return}
-   if(envelope?.origin===instanceId)return; // never re-deliver our own publish
+   if(skipOwnPublishes()&&envelope?.origin===instanceId)return;
    try{onMessage(envelope)}catch(e){console.error('Event handler failed',e)}
   });
   console.log(`Event bus connected; instance ${instanceId} subscribed to ${CHANNEL}`);
