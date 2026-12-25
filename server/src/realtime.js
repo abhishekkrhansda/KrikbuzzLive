@@ -1,6 +1,7 @@
 import {WebSocketServer} from 'ws';
 import {query} from './db.js';
 import {ballMessage} from './contracts.js';
+import {publishEvent,busEnabled} from './events.js';
 
 const rooms=new Map();
 let wss;
@@ -12,7 +13,8 @@ function sendBall(ws,matchId,data){
  return true;
 }
 
-export function broadcast(matchId,type,data){
+/** Deliver to sockets on THIS instance only. */
+export function deliverLocal(matchId,type,data){
  const payload=type==='ball'?JSON.stringify(ballMessage(matchId,data)):JSON.stringify({type,data,matchId});
  for(const ws of rooms.get(matchId)||[]){
   if(ws.readyState!==1)continue;
@@ -20,6 +22,15 @@ export function broadcast(matchId,type,data){
   else if(type==='ball')sendBall(ws,matchId,data);
   else ws.send(payload);
  }
+}
+
+/**
+ * Broadcast to every instance. Local delivery is immediate; Redis carries the
+ * same event to other instances, whose subscribers then call deliverLocal.
+ */
+export function broadcast(matchId,type,data){
+ deliverLocal(matchId,type,data);
+ if(busEnabled())void publishEvent(matchId,type,data);
 }
 
 export function setupRealtime(server){
@@ -49,3 +60,4 @@ export function setupRealtime(server){
 }
 
 export const activeConnections=()=>wss?.clients.size||0;
+export const activeRooms=()=>rooms.size;
