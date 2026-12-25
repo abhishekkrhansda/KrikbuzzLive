@@ -21,7 +21,7 @@ if(enabled)process.env.DATABASE_URL=process.env.TEST_DATABASE_URL;
 process.env.JWT_SECRET||='integration-test-secret-that-is-longer-than-thirty-two-characters';
 process.env.AI_API_KEY='';
 
-const [{app},{migrate,query,pool},{ensureDemo},{setupRealtime,broadcast,deliverLocal,startEventBus,stopEventBus,busEnabled}]=await Promise.all([
+const [{app},{migrate,query,pool},{ensureDemo},{setupRealtime,broadcast,deliverLocal},{startEventBus,stopEventBus,busEnabled}]=await Promise.all([
  import('../../src/app.js'),import('../../src/db.js'),import('../../src/simulator.js'),
  import('../../src/realtime.js'),import('../../src/events.js')
 ]);
@@ -96,13 +96,15 @@ test('a ball generated on instance A reaches a socket on instance B', {skip:!ena
 
  const diag={
   probeEnvelopes:probeSeen.filter(e=>e.type==='ball').length,
-  bBallMessages:clientB.messages.filter(m=>m.type==='ball').length,
-  bMessageTypes:clientB.messages.map(m=>m.type)
+  bBalls:clientB.messages.filter(m=>m.type==='ball').length,
+  bTypes:clientB.messages.map(m=>m.type)
  };
  try{
   await waitFor(()=>clientB.messages.some(m=>m.type==='ball'&&m.seq===999));
- }catch(error){
-  throw new Error(`Instance B did not receive the ball. Diagnostics: ${JSON.stringify(diag)}`);
+ }catch{
+  throw new Error(`Instance B did not receive the ball. Diagnostics: ${JSON.stringify(diag)}. `+
+   `probeEnvelopes>0 means the publish reached Redis and delivery is at fault; `+
+   `0 means the publish never left.`);
  }
 
  const onA=clientA.messages.find(m=>m.type==='ball'&&m.seq===999);
