@@ -28,8 +28,11 @@ export async function startEventBus(onMessage){
   await publisher.connect();
   await subscriber.connect();
 
-  // Await the subscription itself, then verify it is registered, so a caller
-  // cannot proceed believing it will receive events when it will not.
+  // subscribe() resolves only once Redis has acknowledged the subscription, so
+  // awaiting it is itself the guarantee. Do NOT inspect the subscriber with
+  // pubSubChannels afterwards: a client in subscriber mode rejects every
+  // command except SUBSCRIBE/UNSUBSCRIBE/PING/QUIT/RESET, and that failed check
+  // would tear down a subscription which had in fact succeeded.
   await subscriber.subscribe(CHANNEL,(raw,channel)=>{
    if(channel!==CHANNEL)return;
    let envelope;
@@ -37,8 +40,6 @@ export async function startEventBus(onMessage){
    if(envelope?.origin===instanceId)return; // never re-deliver our own publish
    try{onMessage(envelope)}catch(e){console.error('Event handler failed',e)}
   });
-  const channels=await subscriber.pubSubChannels(CHANNEL);
-  if(!channels.includes(CHANNEL))throw Error(`Subscription to ${CHANNEL} did not register`);
   console.log(`Event bus connected; instance ${instanceId} subscribed to ${CHANNEL}`);
   return true;
  }catch(e){
