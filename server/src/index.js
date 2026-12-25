@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import http from 'node:http';
 import {app} from './app.js';
-import {migrate} from './db.js';
+import {migrate} from './migrate.js';
 import {setupRealtime,deliverLocal} from './realtime.js';
 import {startSimulator} from './simulator.js';
 import {startEventBus,stopEventBus} from './events.js';
