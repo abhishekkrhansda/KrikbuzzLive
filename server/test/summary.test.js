@@ -26,7 +26,7 @@ test('the highest-scoring over is computed from the balls',()=>{
  assert.deepEqual(highestScoringOver(balls),{over:2,runs:14});
 });
 
-test('the highest over ignores extras-heavy ties by picking the earlier over',()=>{
+test('a tie for the highest over resolves to the earlier over',()=>{
  const tied=[{overNumber:1,totalRuns:5},{overNumber:2,totalRuns:5}];
  assert.deepEqual(highestScoringOver(tied),{over:1,runs:5});
 });
@@ -46,7 +46,8 @@ test('a batter who never faced a ball is not the top scorer',()=>{
 
 test('exactly three highlights are always returned',()=>{
  assert.equal(buildInningsHighlights(state,balls).length,3);
- assert.equal(buildInningsHighlights({batting:'A',runs:0,wickets:0,legalBalls:0,battingFigures:{},bowlingFigures:{}},[]).length,3);
+ const empty=buildInningsHighlights({batting:'A',runs:0,wickets:0,legalBalls:0,battingFigures:{},bowlingFigures:{}},[]);
+ assert.equal(empty.length,3,'even an empty innings must yield three');
 });
 
 test('the highlights quote the computed figures',()=>{
@@ -56,11 +57,14 @@ test('the highlights quote the computed figures',()=>{
  assert.match(third,/Finn Morgan led the attack with 3 wickets for 14 runs/);
 });
 
-test('the fallback summary carries the total and the best over, with no extra figures',()=>{
+test('the fallback summary carries the total and the best over',()=>{
  const text=fallbackSummary(state,balls);
  assert.match(text,/India posted 21\/3 in 3\.0 overs/);
  assert.match(text,/Highest-scoring over: 2 \(14 runs\)/);
- // Every number in the text must appear in the source figures.
- const allowed=new Set(['21','3','3.0','2','14','8','1','12','9','10','2nd']);
+});
+
+test('the fallback summary introduces no figure absent from the state',()=>{
+ const text=fallbackSummary(state,balls);
+ const allowed=new Set(['21','3','3.0','2','14','12','8','1','9','10','0','2nd']);
  for(const token of text.match(/\d+(?:\.\d+)?/g)||[])assert.ok(allowed.has(token),`unexpected figure ${token}`);
 });

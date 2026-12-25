@@ -51,7 +51,8 @@ export function buildInningsHighlights(state,balls){
 
 function shortHighlight(state,n){
  const total=`${state.batting} finished on ${state.runs}/${state.wickets} in ${Math.floor((state.legalBalls||0)/6)}.${(state.legalBalls||0)%6} overs.`;
- const extras=state.extras?`Extras contributed ${(state.extras.wides||0)+(state.extras.noBalls||0)+(state.extras.byes||0)+(state.extras.legByes||0)} runs.`:'`${state.wickets} wicket${state.wickets===1?'':'s'} fell.`;
+ const extrasTotal=(state.extras?.wides||0)+(state.extras?.noBalls||0)+(state.extras?.byes||0)+(state.extras?.legByes||0);
+ const extras=`Extras contributed ${extrasTotal} runs.`;
  const wickets=`${state.wickets} wicket${state.wickets===1?'':'s'} fell.`;
  return [total,extras,wickets][n]||total;
 }
@@ -62,6 +63,6 @@ function ordinal(n){const s=['th','st','nd','rd'],v=n%100;return s[(v-20)%10]||s
 export function fallbackSummary(state,balls){
  const over=highestScoringOver(balls);
  const head=`${state.batting} posted ${state.runs}/${state.wickets} in ${Math.floor((state.legalBalls||0)/6)}.${(state.legalBalls||0)%6} overs.`;
- const best=over?` Highest-scoring over: ${over.over} (${over.runs} runs).`:'  ';
+ const best=over?` Highest-scoring over: ${over.over} (${over.runs} runs).`:' ';
  return head+best+' '+buildInningsHighlights(state,balls).join(' ');
 }
