@@ -27,10 +27,12 @@ export function deliverLocal(matchId,type,data){
 /**
  * Broadcast to every instance. Local delivery is immediate; Redis carries the
  * same event to other instances, whose subscribers then call deliverLocal.
+ * Our own envelope is skipped by the receiver, so a local socket is never sent
+ * the same ball twice.
  */
 export function broadcast(matchId,type,data){
  deliverLocal(matchId,type,data);
- if(busEnabled())void publishEvent(matchId,type,data);
+ if(busEnabled())void publishEvent(matchId,type,data).catch(e=>console.error('Event publish failed',e));
 }
 
 export function setupRealtime(server){
