@@ -13,14 +13,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {existsSync} from 'node:fs';
+import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import WebSocket from 'ws';
 
 const enabled=Boolean(process.env.TEST_DATABASE_URL&&process.env.REDIS_URL);
-// This file lives in server/test/integration/, so the server root is three
-// levels up. Two levels up resolved to server/test/, the children were spawned
-// in a directory with no src/, and they died before printing anything.
-const ROOT=fileURLToPath(new URL('../../../',import.meta.url));
+
+// Walk up from this file's own directory instead of counting URL segments:
+// here=server/test/integration, so '..' twice is server/.
+const HERE=dirname(fileURLToPath(import.meta.url));
+const ROOT=resolve(HERE,'..','..');
+const ENTRY=resolve(ROOT,'src','index.js');
 
 const waitFor=async(predicate,timeout=20000)=>{
  const end=Date.now()+timeout;
@@ -29,7 +33,10 @@ const waitFor=async(predicate,timeout=20000)=>{
 };
 
 const startInstance=port=>{
- const child=spawn(process.execPath,['src/index.js'],{
+ // Fail loudly if the entry point is not where we think it is, rather than
+ // spawning children that die silently in a directory with no src/.
+ if(!existsSync(ENTRY))throw Error(`no server entry point at ${ENTRY} (root ${ROOT})`);
+ const child=spawn(process.execPath,[ENTRY],{
   cwd:ROOT,
   env:{...process.env,DATABASE_URL:process.env.TEST_DATABASE_URL,PORT:String(port),AI_API_KEY:''},
   stdio:['ignore','pipe','pipe']
@@ -61,8 +68,8 @@ test('two API processes share one Redis and both deliver every ball', {skip:!ena
   throw Error(`instances did not start:\nA:\n${a.log.join('')}\nB:\n${b.log.join('')}`);
  });
 
- // Let the captured output settle before reading it, so a slow flush cannot
- // make a healthy startup look like silence.
+ // Let captured output settle before reading it, so a slow flush cannot make a
+ // healthy startup look like silence.
  await new Promise(r=>setTimeout(r,1500));
  const both=a.log.join('')+b.log.join('');
 
