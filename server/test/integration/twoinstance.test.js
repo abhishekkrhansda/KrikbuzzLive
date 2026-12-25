@@ -17,7 +17,10 @@ import {fileURLToPath} from 'node:url';
 import WebSocket from 'ws';
 
 const enabled=Boolean(process.env.TEST_DATABASE_URL&&process.env.REDIS_URL);
-const ROOT=fileURLToPath(new URL('../../',import.meta.url));
+// This file lives in server/test/integration/, so the server root is three
+// levels up. Two levels up resolved to server/test/, the children were spawned
+// in a directory with no src/, and they died before printing anything.
+const ROOT=fileURLToPath(new URL('../../../',import.meta.url));
 
 const waitFor=async(predicate,timeout=20000)=>{
  const end=Date.now()+timeout;
@@ -34,6 +37,7 @@ const startInstance=port=>{
  const log=[];
  child.stdout.on('data',d=>log.push(d.toString()));
  child.stderr.on('data',d=>log.push(d.toString()));
+ child.on('error',e=>log.push(`spawn error: ${e.message}\n`));
  return {child,log,port};
 };
 
@@ -57,9 +61,11 @@ test('two API processes share one Redis and both deliver every ball', {skip:!ena
   throw Error(`instances did not start:\nA:\n${a.log.join('')}\nB:\n${b.log.join('')}`);
  });
 
- // Exactly one instance must hold the simulator lock, and at least one must
- // have a live bus — otherwise the second process would duplicate deliveries.
+ // Let the captured output settle before reading it, so a slow flush cannot
+ // make a healthy startup look like silence.
+ await new Promise(r=>setTimeout(r,1500));
  const both=a.log.join('')+b.log.join('');
+
  assert.match(both,/Event bus connected; instance/,'at least one instance must connect the bus');
  assert.equal((both.match(/Simulator worker acquired database lock/g)||[]).length,1,
   'exactly one instance may generate deliveries');
