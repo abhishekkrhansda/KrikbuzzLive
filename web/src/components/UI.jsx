@@ -1,0 +1,5 @@
+import{LoaderCircle}from'lucide-react';
+export const Loading=()=> <div className="grid min-h-64 place-items-center"><LoaderCircle className="animate-spin text-mint"/><span className="sr-only">Loading</span></div>;
+export const ErrorState=({message})=><div role="alert" className="rounded-2xl border border-danger/30 bg-danger/10 p-5 text-sm text-red-200">{message}</div>;
+export const Team=({name})=><span title={name} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-white/10 bg-gradient-to-br from-raised to-panel text-xs font-extrabold text-mint">{name.split(' ').map(x=>x[0]).join('').slice(0,2)}</span>;
+export const Ball=({children})=>{const s=String(children),color=s==='W'?'bg-danger text-white':s==='4'?'bg-sky text-white':s==='6'?'bg-violet text-white':s.includes('d')||s.includes('b')?'bg-amber-400/15 text-amber-300':'bg-raised text-slate-300';return<span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-bold ${color}`}>{s}</span>};

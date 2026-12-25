@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {initialState,applyBall,resultFor} from '../src/cricket.js';
+const base=(format='T20')=>({...initialState('A','B'),format,innings:1});
+test('wide and no-ball add runs without legal balls',()=>{for(const k of ['wide','noball']){const r=applyBall(base(),k);assert.equal(r.state.runs,1);assert.equal(r.state.legalBalls,0);assert.equal(r.ball.legalDelivery,false)}});
+test('odd runs and completed overs rotate strike',()=>{let s=base(),a=s.striker,r=applyBall(s,'run',1);assert.notEqual(r.state.striker,a);s=r.state;for(let i=0;i<5;i++)s=applyBall(s,'dot').state;assert.equal(s.legalBalls,6);assert.equal(s.striker,a);assert.notEqual(s.bowler,10)});
+test('T20 and ODI hard over limits',()=>{for(const [f,n]of[['T20',120],['ODI',300]]){let s=base(f);for(let i=0;i<n;i++)s=applyBall(s,'dot').state;assert.equal(s.completed,true);assert.throws(()=>applyBall(s,'dot'))}});
+test('innings ends at ten wickets',()=>{let s=base();for(let i=0;i<10;i++)s=applyBall(s,'wicket').state;assert.equal(s.completed,true);assert.equal(s.wickets,10)});
+test('chase ends on target, tie and loss results',()=>{let s={...base(),target:11};s=applyBall(s,'six').state;s=applyBall(s,'six').state;assert.equal(s.completed,true);assert.match(resultFor({batting:'A'},{...s,runs:12,wickets:2},11),/8 wickets/);assert.equal(resultFor({batting:'A'},{runs:10},11),'Match tied');assert.match(resultFor({batting:'A'},{runs:5},11),/5 runs/)});
+test('statistics and extras derive from delivery',()=>{const r=applyBall(base(),'four');assert.equal(r.state.battingFigures['Aarav Sharma'].fours,1);assert.equal(r.state.bowlingFigures['Finn Morgan'].runs,4)});
