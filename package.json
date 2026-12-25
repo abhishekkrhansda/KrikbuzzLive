@@ -1,1 +1,21 @@
-{"name":"krikbuzz-live","private":true,"workspaces":["server","web"],"scripts":{"dev":"concurrently -n API,WEB -c cyan,green \"npm run dev -w server\" \"npm run dev -w web\"","test":"npm test -w server","build":"npm run build -w web","start":"npm start -w server"},"devDependencies":{"concurrently":"^9.1.2"}}
+{
+  "name": "krikbuzz-live",
+  "private": true,
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c cyan,green \"npm run dev -w server\" \"npm run dev -w web\"",
+    "dev:api": "npm run dev -w server",
+    "dev:web": "npm run dev -w web",
+    "test": "npm test -w server",
+    "test:integration": "npm run test:integration -w server",
+    "test:all": "npm test && npm run test:integration",
+    "build": "npm run build -w web",
+    "start": "npm start -w server"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
