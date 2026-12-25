@@ -8,38 +8,61 @@
  * Without REDIS_URL the bus is a no-op and the process stays single-instance,
  * which is the correct behaviour for local development.
  */
-let publisher=null,subscriber=null;
+const CHANNEL='krikbuzz:events';
+let publisher=null,subscriber=null,instanceId=null;
 
-export const busEnabled=()=>Boolean(publisher);
+export const busEnabled=()=>Boolean(publisher&&subscriber);
+export const busInstanceId=()=>instanceId;
 
 export async function startEventBus(onMessage){
  if(!process.env.REDIS_URL){console.log('Event bus disabled (no REDIS_URL); single-instance realtime');return false}
  try{
   const {createClient}=await import('redis');
+  instanceId=`${process.pid}-${Math.random().toString(36).slice(2,8)}`;
+  // Two independent clients: one publishes, one subscribes. A duplicate of an
+  // unconnected client can end up with a subscription that never fires.
   publisher=createClient({url:process.env.REDIS_URL});
-  subscriber=publisher.duplicate();
+  subscriber=createClient({url:process.env.REDIS_URL});
   publisher.on('error',e=>console.error('Redis publisher error',e.message));
   subscriber.on('error',e=>console.error('Redis subscriber error',e.message));
-  await Promise.all([publisher.connect(),subscriber.connect()]);
-  await subscriber.subscribe('krikbuzz:events',raw=>{
-   try{onMessage(JSON.parse(raw))}catch(e){console.error('Bad event payload',e)}
+  await publisher.connect();
+  await subscriber.connect();
+
+  // subscribe() resolves only once Redis has acknowledged the subscription, so
+  // awaiting it is itself the guarantee. Do NOT inspect the subscriber with
+  // pubSubChannels afterwards: a client in subscriber mode rejects every
+  // command except SUBSCRIBE/UNSUBSCRIBE/PING/QUIT/RESET, and that failed check
+  // would tear down a subscription which had in fact succeeded.
+  await subscriber.subscribe(CHANNEL,(raw,channel)=>{
+   if(channel!==CHANNEL)return;
+   let envelope;
+   try{envelope=JSON.parse(raw)}catch(e){console.error('Bad event payload',e);return}
+   if(envelope?.origin===instanceId)return; // never re-deliver our own publish
+   try{onMessage(envelope)}catch(e){console.error('Event handler failed',e)}
   });
-  console.log('Event bus connected; cross-instance realtime enabled');
+  console.log(`Event bus connected; instance ${instanceId} subscribed to ${CHANNEL}`);
   return true;
  }catch(e){
   console.error('Event bus unavailable, staying single-instance:',e.message);
-  publisher=null;subscriber=null;
+  await Promise.allSettled([subscriber?.quit(),publisher?.quit()]);
+  publisher=null;subscriber=null;instanceId=null;
   return false;
  }
 }
 
 export async function publishEvent(matchId,type,data){
- if(!publisher)return false;
- try{await publisher.publish('krikbuzz:events',JSON.stringify({matchId,type,data}));return true}
- catch(e){console.error('Event publish failed',e.message);return false}
+ if(!publisher||!instanceId)return false;
+ try{
+  const payload=JSON.stringify({matchId,type,data,origin:instanceId});
+  const receivers=await publisher.publish(CHANNEL,payload);
+  // receivers counts subscribed clients; 1 means only ourselves, so nothing
+  // else will see this event even though the publish succeeded.
+  if(receivers<2)console.warn(`Event published to ${receivers} subscriber(s); only this instance is listening`);
+  return receivers>1;
+ }catch(e){console.error('Event publish failed',e.message);return false}
 }
 
 export async function stopEventBus(){
  await Promise.allSettled([subscriber?.quit(),publisher?.quit()]);
- publisher=null;subscriber=null;
+ publisher=null;subscriber=null;instanceId=null;
 }
