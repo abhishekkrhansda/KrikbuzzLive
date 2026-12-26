@@ -12,7 +12,7 @@
 const VERSION='krikbuzz-v1';
 const SHELL=`${VERSION}-shell`;
 const DATA=`${VERSION}-data`;
-const SHELL_ASSETS=['/','/index.html','/manifest.webmanifest'];
+const SHELL_ASSETS=['/','/index.html','/manifest.webmanifest','/icons/icon-192.png','/icons/icon-512.png'];
 
 self.addEventListener('install',event=>{
  event.waitUntil((async()=>{
@@ -94,5 +94,49 @@ self.addEventListener('fetch',event=>{
   }catch{
    return new Response('',{status:503,statusText:'Offline'});
   }
+ })());
+});
+
+/**
+ * Web Push. A wicket notification arrives as JSON from the server and is shown
+ * even when no tab is open.
+ *
+ * The tag is the important part: without it every notification shares one slot
+ * and each new wicket replaces the previous one, so a fan watching the match
+ * never sees them while someone who is away sees a single late one. The tag is
+ * per match and per ball so consecutive wickets each appear in their own right.
+ */
+self.addEventListener('push',event=>{
+ let payload={title:'Krikbuzz',body:'A wicket has fallen.'};
+ try{
+  if(event.data)payload={...payload,...event.data.json()};
+ }catch{
+  if(event.data)payload.body=event.data.text();
+ }
+ const tag=`krikbuzz-wicket-${payload.matchId||'match'}-${payload.seq||Date.now()}`;
+ event.waitUntil(self.registration.showNotification(payload.title,{
+  body:payload.body,
+  icon:'/icons/icon-192.png',
+  badge:'/icons/icon-192.png',
+  tag,
+  renotify:true,
+  data:{url:payload.url||'/'}
+ }));
+});
+
+self.addEventListener('notificationclick',event=>{
+ event.notification.close();
+ const target=event.notification.data?.url||'/';
+ event.waitUntil((async()=>{
+  const all=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+  // Reuse a tab already showing that match rather than opening another.
+  for(const client of all){
+   if(client.url.includes(target)&&'focus' in client)return client.focus();
+  }
+  if(all.length&&'navigate' in all[0]){
+   await all[0].navigate(target);
+   return all[0].focus();
+  }
+  return self.clients.openWindow(target);
  })());
 });
