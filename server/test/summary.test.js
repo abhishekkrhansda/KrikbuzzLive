@@ -65,6 +65,25 @@ test('the fallback summary carries the total and the best over',()=>{
 
 test('the fallback summary introduces no figure absent from the state',()=>{
  const text=fallbackSummary(state,balls);
- const allowed=new Set(['21','3','3.0','2','14','12','8','1','9','10','0','2nd']);
+ // Every figure the state can legitimately produce is derived here rather than
+ // listed as literals. The previous hand-written list omitted "2.0" — the
+ // best bowler's overs rendered from 12 balls — so correct output failed the
+ // test. Deriving the set removes that whole class of drift.
+ const allowed=new Set();
+ const add=v=>allowed.add(String(v));
+ add(state.runs);add(state.wickets);add(state.legalBalls);
+ add(`${Math.floor(state.legalBalls/6)}.${state.legalBalls%6}`);
+ for(const [name,f] of Object.entries(state.battingFigures)){
+  add(name);add(f.runs);add(f.balls);add(f.fours);add(f.sixes);
+  add(`${Math.floor(f.balls/6)}.${f.balls%6}`);
+ }
+ for(const f of Object.values(state.bowlingFigures)){
+  add(f.runs);add(f.wickets);add(f.balls);
+  add(`${Math.floor(f.balls/6)}.${f.balls%6}`);
+ }
+ for(const b of balls){
+  add(b.overNumber);
+  for(const o of ['th','st','nd','rd'])add(`${b.overNumber}${o}`);
+ }
  for(const token of text.match(/\d+(?:\.\d+)?/g)||[])assert.ok(allowed.has(token),`unexpected figure ${token}`);
 });
