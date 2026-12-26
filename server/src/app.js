@@ -1,7 +1,15 @@
 import express from 'express';import cors from 'cors';import helmet from 'helmet';import rateLimit from 'express-rate-limit';import bcrypt from 'bcryptjs';import {z} from 'zod';import {query,transaction} from './db.js';import {auth,admin,token} from './auth.js';import {publicState,control,ensureDemo,tick} from './simulator.js';import {broadcast,activeConnections} from './realtime.js';import {aiText,verifiedAnswer} from './ai.js';import {initialState} from './cricket.js';import {normalizePredictionBody,normalizeChatBody,chatMessage} from './contracts.js';
 import {screenMessage} from './moderation.js';
 import {saveSubscription,removeSubscription,vapidPublicKey,pushEnabled} from './push.js';
-export const app=express();app.use(helmet());app.use(cors({origin:process.env.CORS_ORIGIN?.split(',')||true}));app.use(express.json({limit:'32kb'}));
+export const app=express();
+// Render terminates TLS in front of the app, so the real client address arrives
+// in X-Forwarded-For. Without this, express-rate-limit cannot tell visitors
+// apart — it buckets every request as one identity and warns with
+// ERR_ERL_UNEXPECTED_X_FORWARDED_FOR. The value is a hop count (1), not `true`:
+// trusting the whole chain would let a client spoof its own address and evade
+// the limiter entirely.
+app.set('trust proxy',1);
+app.use(helmet());app.use(cors({origin:process.env.CORS_ORIGIN?.split(',')||true}));app.use(express.json({limit:'32kb'}));
 // A single tab polls the match list on an interval and refetches the match on
 // every ball. At one ball per second that is roughly 120 requests a minute, so
 // the previous 180/min ceiling let one page starve itself with 429s and report
