@@ -1,17 +1,11 @@
 {
   "name": "krikbuzz-live",
   "private": true,
-  "workspaces": [
-    "server",
-    "web"
-  ],
   "scripts": {
-    "dev": "concurrently -n API,WEB -c cyan,green \"npm run dev -w server\" \"npm run dev -w web\"",
-    "test": "npm test -w server",
-    "build": "npm run build -w web",
-    "start": "npm start -w server",
-    "test:integration": "npm run test:integration -w server",
-    "test:all": "npm test && npm run test:integration"
+    "dev": "concurrently -n API,WEB -c cyan,green \"npm --prefix server run dev\" \"npm --prefix web run dev\"",
+    "test": "npm --prefix server test",
+    "build": "npm --prefix web run build",
+    "start": "npm --prefix server start"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
