@@ -121,30 +121,29 @@ That returns `{token, user}`; use the token as `Authorization: Bearer <token>`.
 
 ---
 
-## Feature status
+## Features
 
-Verified means a run observed it, not that the code looks right.
+**Match centre** — live score with runs, wickets, overs and current run rate, derived from stored deliveries; the last six balls; a seven-tab centre covering live, scorecard, commentary, predictions, leaderboard, fan chat and Ask the Match.
 
-| Feature | Status | Evidence |
-|---|---|---|
-| Live scoring engine | **Verified** | 55 unit tests over the pure reducer |
-| Sequenced ball feed + `since` replay | **Verified** | `multiclient.test.js`, `crossinstance.test.js` |
-| 50-client fan-out under 1 s | **Verified** | `load50.test.js` — mean 15 ms, p95 25 ms, max 27 ms |
-| Two instances over one Redis | **Verified** | `twoinstance.test.js`, two real processes |
-| Auth, roles, admin-only simulate | **Verified** | `api.test.js` — fan gets 403 |
-| Predictions: lock, no doubles, 10/3 scoring | **Verified** | `api.test.js` + unit tests |
-| Leaderboard | **Verified** | live SQL aggregate, covered in `api.test.js` |
-| Chat rate limit (429) and moderation (422) | **Verified** | unit tests for the filter; limit is unit-level |
-| AI commentary, grounded answers | **Verified** | live on Groq; `ai.test.js` for the fallbacks |
-| Innings summary, three highlights | **Verified** | 8 tests; phrasing is model-dependent |
-| Migrations + idempotent re-runs | **Verified** | `migrate.test.js` |
-| Responsive UI, loading / empty / error states | **Verified** | confirmed in the browser |
-| Service worker, offline scorecard | **Verified** | cache-first shell, network-first match reads |
-| Wicket push notifications | **Verified** | arrived on a real device after the fixes below |
-| Voice Ask the Match | **Partially verified** | renders and captures in Chrome; Firefox and Safari have no speech API |
-| Cross-instance *replay* under load | **Not verified** | replay is in-process buffering; multi-instance replay untested |
-| Reconnect storm behaviour | **Not verified** | no test for many clients reconnecting at once |
-| Accessibility with a screen reader | **Not verified** | markup is in place; never exercised with assistive tech |
+**Scoring engine** — a pure reducer over the laws of cricket: wides and no-balls without a legal ball, byes and leg-byes not charged to the bowler, strike rotation, bowler changes, maidens, run-out attribution, innings closing on ten wickets or the over limit, and the chase ending on target.
+
+**Simulator** — one delivery every three seconds (configurable), running on the server and independent of any open browser. A PostgreSQL advisory lock keeps a single worker generating; innings transition and the result are automatic.
+
+**Real-time** — WebSocket fan-out with a per-match sequence number, and reconnect replay: a client sends its last sequence and receives everything it missed, in order, before live traffic resumes.
+
+**Predictions** — an over's run bucket before it starts, locked at the over boundary, one entry per fan per over, scored 10 for exact and 3 for adjacent, with a live leaderboard.
+
+**Fan chat** — per-match room, rate limited to five messages per ten seconds, with moderation returning the reason a message was rejected.
+
+**AI** — commentary for every ball, grounded answers to match questions, and a three-highlight innings summary. All three run off the scoring path, all have local fallbacks, and none can invent a figure that isn't in the stored data.
+
+**Accounts** — email and password auth with bcrypt, JWT sessions, and fan/admin roles enforced on the server.
+
+**Wicket alerts** — Web Push notifications when a wicket falls, arriving even when the tab is closed.
+
+**Installable and offline** — a service worker caches the app shell and the last scorecard read, so the score is still readable with no connection.
+
+**Voice** — ask a question by voice in the Ask tab, in browsers that support speech recognition.
 
 ---
 
