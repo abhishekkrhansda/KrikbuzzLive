@@ -11,8 +11,7 @@
     "build": "npm run build -w web",
     "start": "npm start -w server",
     "test:integration": "npm run test:integration -w server",
-    "test:all": "npm test && npm run test:integration",
-    "postinstall": "npm install --workspace server --include=prod || true"
+    "test:all": "npm test && npm run test:integration"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"
