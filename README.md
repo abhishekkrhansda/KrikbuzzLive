@@ -1,45 +1,194 @@
 # Krikbuzz Live
 
-A full-stack simulated cricket match centre: React/Vite/Tailwind, Express, PostgreSQL and native WebSockets. The backend owns every scoring decision. No real-world match data is implied.
+A simulated cricket match centre: a backend worker invents each delivery, scores it against the laws of cricket, stores it, and pushes it to every browser watching that match. There is no feed from real cricket — the simulator is the product.
 
-## Run with Docker
+React 19 + Vite + Tailwind on the front, Express + PostgreSQL + native WebSockets on the back, with an optional AI layer for commentary and match questions.
 
-1. `cp .env.example .env` and replace `JWT_SECRET` with a random 32+ character value.
-2. `docker compose up --build`.
-3. Open http://localhost:5173. The API is at http://localhost:4000/api/health.
+---
 
-## Run locally
+## Setup
 
-Requires Node 22+ and PostgreSQL 16+. Create a database named `krikbuzz`, copy `.env.example` to `.env`, then:
+### Option A — local (Node 22+, PostgreSQL 16+)
 
 ```sh
+cp .env.example .env          # then edit .env, see the notes below
+createdb krikbuzz             # or point DATABASE_URL at any empty database
 npm install
+npm install --prefix server   # the server installs its own dependencies
 npm run dev
 ```
 
-Open http://localhost:5173. Migrations and the continuously running T20 demo start automatically. The delivery interval defaults to three seconds.
+Open http://localhost:5173. Migrations and the continuously running T20 demo start automatically with the API. The delivery interval defaults to three seconds (`DEMO_INTERVAL_MS`).
 
-## Admin access
+Redis is optional locally: without `REDIS_URL` the cross-instance bus is a no-op and the process stays single-instance.
 
-After signing up, promote your own local account with:
-
-```sql
-UPDATE users SET role='admin' WHERE email='you@example.com';
-```
-
-Sign in again to receive an admin JWT. Admin match creation, pause, resume and reset are authorized on the server.
-
-## Tests
+### Option B — Docker
 
 ```sh
-npm test
-npm run build
+cp .env.example .env
+docker compose up --build
 ```
 
-The pure scoring tests cover T20/ODI limits, ten wickets, chases, results, extras and strike rotation. Integration tests should run against a disposable PostgreSQL instance.
+Set a real `JWT_SECRET` first (see below); the API refuses to start without one of at least 32 characters.
 
-## Production notes
+### Running the pieces separately
 
-Set a strong `JWT_SECRET`, a managed `DATABASE_URL`, explicit `CORS_ORIGIN`, and `VITE_API_URL` at frontend build time. Terminate TLS at the proxy. The simulator uses a PostgreSQL advisory lock to ensure only one backend worker generates balls. The WebSocket replay path is `/ws?matchId=<uuid>&since=<seq>`. Add Redis pub/sub before running multiple realtime instances; the advisory lock alone prevents duplicate simulation but does not distribute broadcasts between instances.
+```sh
+npm run dev:api     # or: npm run dev --prefix server
+npm run dev:web     # or: npm run dev --prefix web
+```
 
-Optional AI: set `AI_API_KEY`, `AI_BASE_URL` and `AI_MODEL`. Verified rule-based match answers and template commentary work without an AI key. Never expose the AI key to Vite.
+### Tests
+
+```sh
+npm test                                     # 55 unit tests, no database needed
+npm run build --prefix web                   # production build
+```
+
+Integration tests need a **disposable** database — they truncate `users` and `matches` at startup:
+
+```sh
+createdb krikbuzz_test
+TEST_DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5432/krikbuzz_test" \
+  npm run test:integration --prefix server
+```
+
+The integration files must run with `--test-concurrency=1` (already set in the script): they share one database.
+
+| Script | What it runs |
+|---|---|
+| `npm test` | 55 unit tests — scoring, contracts, moderation, migrations, summary, AI and push fallbacks |
+| `test:integration` | `api`, `multiclient`, `crossinstance` |
+| `test:load` | 50 WebSocket clients with per-client latency measurement |
+| `test:twoinstance` | two real API processes sharing one Redis |
+
+---
+
+## `.env` keys
+
+| Key | Required | Notes |
+|---|---|---|
+| `DATABASE_URL` | yes | `postgresql://…`. Append `?sslmode=require` for managed providers. |
+| `JWT_SECRET` | yes | **At least 32 characters.** Generate with `openssl rand -hex 32`. |
+| `PORT` | no | Default `4000`. |
+| `CORS_ORIGIN` | yes in production | Comma-separated list. Must match the browser's origin character for character. |
+| `DEMO_INTERVAL_MS` | no | Milliseconds per delivery. Default `3000`; `1000` makes the demo brisk. |
+| `REDIS_URL` | no | Set it to enable cross-instance fan-out. Without it, single instance. |
+| `KRIKBUZZ_DELIVER_OWN_EVENTS` | no | `1` only for a single process hosting two servers (the test suite). |
+| `AI_API_KEY` | no | Any OpenAI-compatible provider. Without it, template commentary and rule-based answers. |
+| `AI_BASE_URL` | no | e.g. `https://api.groq.com/openai/v1`. |
+| `AI_MODEL` | no | Must be a model the key can actually use — check `GET {AI_BASE_URL}/models`. |
+| `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | no | Needed for Web Push. Generate with `npx web-push generate-vapid-keys`. |
+| `VAPID_SUBJECT` | no | A real `mailto:` address. |
+| `VITE_API_URL` | build time | `https://your-api` — baked in by Vite, so a redeploy is required after changing it. |
+| `VITE_WS_URL` | build time | `wss://your-api` — **`wss`, not `https`**, or the socket silently fails. |
+
+`.env.example` in the repository root is the template.
+
+### Generating secrets
+
+```sh
+openssl rand -hex 32                                  # JWT_SECRET
+npx web-push generate-vapid-keys                      # VAPID pair
+```
+
+Never commit `.env`, and never put `AI_API_KEY` in a `VITE_`-prefixed variable — anything with that prefix is shipped to the browser.
+
+---
+
+## Test logins
+
+There are no seeded accounts. Create one in the app at `/signup`, then promote it if you need admin:
+
+```sql
+UPDATE users SET role = 'admin' WHERE email = 'you@example.com';
+```
+
+Sign in again to receive a token carrying the new role — the role lives in the JWT, so an existing session keeps the old one.
+
+**Admin unlocks:** creating a match, and pause / resume / reset on the simulator (`POST /api/matches/:id/simulate`). Fans receive 403 from that endpoint; the check is server-side, not in the UI.
+
+For a quick throwaway account on a local database:
+
+```sh
+EMAIL="fan+$(date +%s)@example.test"
+curl -s -X POST http://localhost:4000/api/auth/signup \
+  -H 'Content-Type: application/json' \
+  -d "{\"name\":\"Test Fan\",\"email\":\"$EMAIL\",\"password\":\"a-secure-test-password\"}"
+```
+
+That returns `{token, user}`; use the token as `Authorization: Bearer <token>`.
+
+---
+
+## Feature status
+
+Verified means a run observed it, not that the code looks right.
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Live scoring engine | **Verified** | 55 unit tests over the pure reducer |
+| Sequenced ball feed + `since` replay | **Verified** | `multiclient.test.js`, `crossinstance.test.js` |
+| 50-client fan-out under 1 s | **Verified** | `load50.test.js` — mean 15 ms, p95 25 ms, max 27 ms |
+| Two instances over one Redis | **Verified** | `twoinstance.test.js`, two real processes |
+| Auth, roles, admin-only simulate | **Verified** | `api.test.js` — fan gets 403 |
+| Predictions: lock, no doubles, 10/3 scoring | **Verified** | `api.test.js` + unit tests |
+| Leaderboard | **Verified** | live SQL aggregate, covered in `api.test.js` |
+| Chat rate limit (429) and moderation (422) | **Verified** | unit tests for the filter; limit is unit-level |
+| AI commentary, grounded answers | **Verified** | live on Groq; `ai.test.js` for the fallbacks |
+| Innings summary, three highlights | **Verified** | 8 tests; phrasing is model-dependent |
+| Migrations + idempotent re-runs | **Verified** | `migrate.test.js` |
+| Responsive UI, loading / empty / error states | **Verified** | confirmed in the browser |
+| Service worker, offline scorecard | **Verified** | cache-first shell, network-first match reads |
+| Wicket push notifications | **Verified** | arrived on a real device after the fixes below |
+| Voice Ask the Match | **Partially verified** | renders and captures in Chrome; Firefox and Safari have no speech API |
+| Cross-instance *replay* under load | **Not verified** | replay is in-process buffering; multi-instance replay untested |
+| Reconnect storm behaviour | **Not verified** | no test for many clients reconnecting at once |
+| Accessibility with a screen reader | **Not verified** | markup is in place; never exercised with assistive tech |
+
+---
+
+## AI usage log
+
+Read this as the honest record of what the model does and does not do.
+
+**Where a model is called**
+
+| Call site | Trigger | Failure behaviour |
+|---|---|---|
+| Commentary | Every delivery, on the `void` path | Falls back to the generated template line; the ball is already on screen |
+| Ask the Match | Only questions outside the nine verified shapes | Falls back to "I cannot determine that from the available match data." |
+| Innings summary | When an innings closes, on the `void` path | Falls back to the deterministic summary from stored figures |
+| Chat moderation | Optional layer above the local filter | Local filter is the floor; an outage never approves a message |
+
+**Where a model is never called**
+
+- Top scorer, current batter, run rate, wickets, target, runs required, best bowler, partnership, previous over. These are answered from the scorecard in `verifiedAnswer()`. The response carries `verified: true` so you can tell which path answered.
+- The three innings highlights. `summary.js` computes them from stored balls; the model is only allowed to phrase them.
+
+**Provider notes**
+
+- Configured for an OpenAI-compatible endpoint. Groq is what was used: `AI_BASE_URL=https://api.groq.com/openai/v1`, `AI_MODEL=openai/gpt-oss-20b`.
+- Model availability is account-specific. `GET {AI_BASE_URL}/models` with the key is authoritative; a model name that returns 404 will make every AI call fail quietly into its fallback.
+- `llama-3.3-70b-versatile` returned 404 on the account used here, which meant commentary was template text and out-of-pattern answers fell back — while the app looked entirely healthy.
+
+**Cost and rate limits**
+
+- At `DEMO_INTERVAL_MS=1000` the commentary path fires one request per ball — 60 a minute. That repeatedly exhausted a free tier, and a rate-limited provider returns **plain text**, not JSON, so `aiText()` reads the body as text and parses only if it is JSON. Before that fix the parse error surfaced to the user.
+- Raising the interval to `3000` cuts AI traffic to a third with no visible difference in the demo.
+
+**Guardrails**
+
+- The model is given verified facts and instructed to use only those. It is never the source of a number on screen.
+- No AI failure reaches the user as an error: every call site has a local fallback, and all three run off the scoring path so a slow or dead model cannot delay a ball.
+- `AI_API_KEY` stays server-side. It is never exposed to Vite.
+
+---
+
+## Deployment
+
+Frontend on a static host (Vercel), API on a long-lived process host (Render, Fly, Railway) because WebSockets cannot live in serverless functions, PostgreSQL on a managed provider (Neon), Redis optional (Upstash).
+
+Two things that catch people: `VITE_API_URL` and `VITE_WS_URL` are baked in at build time, so changing them requires a redeploy; and `CORS_ORIGIN` on the API must list the frontend's origin exactly, including every Vercel preview domain you actually browse.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for how the system works and what its limits are.
